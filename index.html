@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Sandbox Preview</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="game-shell">
+      <canvas id="gameCanvas" width="450" height="800"></canvas>
+
+      <!-- 残血濒死红框呼吸警报 -->
+      <div id="low-hp-vignette" class="hidden"></div>
+
+      <!-- 顶部战斗 HUD -->
+      <header id="hud" class="hidden">
+        <div class="hud-exp-bar">
+          <div id="exp-fill"></div>
+          <span id="exp-label">LV.1 轻装步卒</span>
+        </div>
+        <div class="hud-row">
+          <div class="hud-left">
+            <div class="hp-bar hp-bar-thick">
+              <div id="hp-fill"></div>
+              <span id="hp-text">120 / 120</span>
+            </div>
+            <div class="hud-tags">
+              <span id="stage-tag">第一关</span>
+              <span id="kill-count">击破 0</span>
+              <span id="squad-count" class="hidden">秦卒 0</span>
+            </div>
+          </div>
+          <div class="hud-center">
+            <div id="timer">00:00</div>
+            <div id="phase-badge">俑坑初启</div>
+          </div>
+          <div class="hud-right">
+            <button id="mute-btn" class="icon-btn" aria-label="音效开关" title="音效开关">🔊</button>
+            <button id="pause-btn" class="icon-btn" aria-label="暂停" title="暂停">⏸</button>
+          </div>
+        </div>
+        <!-- Boss 加厚血条 -->
+        <div id="boss-hud" class="hidden">
+          <div id="boss-title" class="boss-title">秦陵铜车马</div>
+          <div class="boss-hp-bar boss-hp-bar-thick">
+            <div id="boss-hp-fill"></div>
+            <span id="boss-hp-text">2200 / 2200</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 内测轻量口令门（支持 ?k=口令 免输直进） -->
+      <section id="gate-overlay" class="overlay hidden">
+        <div class="modal-card gate-card">
+          <div class="seal-tag">内部预览</div>
+          <h2>请输入访问口令</h2>
+          <p class="modal-desc">本链接仅供受邀朋友试玩体验</p>
+          <input id="gate-input" type="password" inputmode="text" autocomplete="off" placeholder="输入内测口令" class="gate-input" />
+          <p id="gate-error" class="gate-error hidden">口令不正确，请重试</p>
+          <button id="gate-btn" class="primary-btn">进入试玩</button>
+        </div>
+      </section>
+
+      <!-- 开局标题面板（含 1~4 关选关） -->
+      <section id="start-overlay" class="overlay">
+        <div class="title-card">
+          <div class="seal-tag">V2 原型 · 四关战役试玩</div>
+          <h1 class="game-title">破阵：秦俑</h1>
+          <p class="game-sub">单指滑动走位 · 三系披挂进化 · 决战十二金人</p>
+
+          <div class="stage-select-wrap">
+            <div class="stage-select-label">选择出发关卡（跳关赠送免费虎符）</div>
+            <div id="stage-grid" class="stage-grid"></div>
+          </div>
+
+          <div class="route-preview route-preview-compact">
+            <div class="route-chip route-legion">
+              <span class="dot"></span>
+              <div><strong>兵家·军团</strong><small>战旗靠背 / 唤卒结阵</small></div>
+            </div>
+            <div class="route-chip route-general">
+              <span class="dot"></span>
+              <div><strong>武将·巨躯</strong><small>肩甲鹖冠 / 巨戈旋斩</small></div>
+            </div>
+            <div class="route-chip route-mohist">
+              <span class="dot"></span>
+              <div><strong>墨家·机关</strong><small>齿轮水银 / 弩塔木鸢</small></div>
+            </div>
+          </div>
+
+          <button id="start-btn" class="primary-btn">拔戈启阵</button>
+          <p class="ctrl-hint">发光金币＝经验 ｜ 绿标残俑＝回血/收编 ｜ 怒目暗体＝敌人</p>
+        </div>
+      </section>
+
+      <!-- 升级：三选一虎符面板（底部拇指热区） -->
+      <section id="levelup-overlay" class="overlay overlay-bottom hidden">
+        <div class="levelup-panel">
+          <div class="levelup-head">
+            <span class="gold-text">✦ 虎符现世 · 择一赐福 ✦</span>
+            <small id="levelup-sub">等级提升，强化你的秦俑流派</small>
+          </div>
+          <div id="card-container" class="card-list"></div>
+          <button id="reroll-btn" class="ad-btn">
+            <span class="ad-badge">模拟广告</span>
+            免费重抽虎符（剩 <strong id="reroll-left">2</strong> 次）
+          </button>
+        </div>
+      </section>
+
+      <!-- 暂停面板 -->
+      <section id="pause-overlay" class="overlay hidden">
+        <div class="modal-card">
+          <h2>暂歇整军</h2>
+          <div id="pause-skills" class="skill-summary"></div>
+          <div class="btn-group">
+            <button id="resume-btn" class="primary-btn">继续征战</button>
+            <button id="restart-from-pause-btn" class="secondary-btn">重开本关</button>
+            <button id="back-menu-btn" class="secondary-btn">返回选关</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 阵亡：模拟广告复活面板 -->
+      <section id="revive-overlay" class="overlay hidden">
+        <div class="modal-card revive-card">
+          <h2 class="danger-text">陶躯碎裂</h2>
+          <p class="modal-desc">战魂尚未熄灭，是否借秦陵炉火重塑俑身？</p>
+          <div class="btn-group">
+            <button id="revive-ad-btn" class="ad-btn ad-btn-large">
+              <span class="ad-badge">模拟广告</span>
+              战魂重塑 · 满血震退复活（1/1）
+            </button>
+            <button id="giveup-btn" class="secondary-btn">放弃并返回结算</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 结算 / 过关连战面板 -->
+      <section id="result-overlay" class="overlay hidden">
+        <div class="modal-card result-card">
+          <h2 id="result-title" class="gold-text">破阵大捷</h2>
+          <p id="result-sub" class="modal-desc">铜车马已溃，地宫平定！</p>
+          <div class="stats-grid">
+            <div class="stat-box"><span>存活时间</span><strong id="stat-time">00:00</strong></div>
+            <div class="stat-box"><span>击破敌军</span><strong id="stat-kills">0</strong></div>
+            <div class="stat-box"><span>最终等级</span><strong id="stat-level">LV.1</strong></div>
+            <div class="stat-box"><span>最高军阶</span><strong id="stat-rank">轻装步卒</strong></div>
+          </div>
+          <div class="dmg-report">
+            <div class="dmg-report-title">技能伤害占比</div>
+            <div id="dmg-bars"></div>
+          </div>
+          <div class="btn-group">
+            <button id="next-stage-btn" class="primary-btn hidden">乘胜追击 · 进入下一关</button>
+            <button id="retry-btn" class="primary-btn">再战本关</button>
+            <button id="result-menu-btn" class="secondary-btn">返回选关</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模拟广告加载闪层 -->
+      <div id="ad-toast" class="hidden">
+        <div class="ad-toast-box">
+          <div class="spinner"></div>
+          <span id="ad-toast-text">模拟激励广告播放中...</span>
+        </div>
+      </div>
+
+      <!-- 轻量顶部提示 -->
+      <div id="banner-toast" class="hidden"></div>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
