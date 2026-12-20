@@ -621,6 +621,11 @@ html, body {
 .talisman-card[data-route="legion"] { border-color: rgba(224, 83, 60, 0.85); }
 .talisman-card[data-route="general"] { border-color: rgba(240, 185, 65, 0.9); }
 .talisman-card[data-route="mohist"] { border-color: rgba(56, 217, 169, 0.85); }
+.talisman-card[data-route="duo"] {
+  border: 2px solid #ffe066;
+  background: linear-gradient(135deg, rgba(58, 42, 16, 0.96), rgba(32, 24, 18, 0.98));
+  box-shadow: 0 0 18px rgba(255, 224, 102, 0.3);
+}
 
 .card-icon {
   width: 44px;
@@ -638,6 +643,7 @@ html, body {
 .talisman-card[data-route="legion"] .card-icon { background: rgba(224, 83, 60, 0.22); color: #ff8e7a; }
 .talisman-card[data-route="general"] .card-icon { background: rgba(240, 185, 65, 0.22); color: #ffdf8a; }
 .talisman-card[data-route="mohist"] .card-icon { background: rgba(56, 217, 169, 0.2); color: #8ff0d2; }
+.talisman-card[data-route="duo"] .card-icon { background: rgba(255, 224, 102, 0.26); color: #fff3bf; }
 
 .card-body {
   flex: 1;
@@ -675,6 +681,7 @@ html, body {
 .talisman-card[data-route="legion"] .card-route-tag { color: #ff8e7a; }
 .talisman-card[data-route="general"] .card-route-tag { color: #ffdf8a; }
 .talisman-card[data-route="mohist"] .card-route-tag { color: #7ef2cd; }
+.talisman-card[data-route="duo"] .card-route-tag { color: #ffe066; font-weight: 800; }
 
 .card-desc {
   margin-top: 4px;

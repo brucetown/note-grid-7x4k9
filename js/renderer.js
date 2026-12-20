@@ -106,6 +106,37 @@
         ctx.restore();
       });
     }
+
+    // 秦陵大殿封闭青铜石墙边界（±ARENA_HALF_W, ±ARENA_HALF_H）
+    const hw = state.arenaHalfW || 460;
+    const hh = state.arenaHalfH || 690;
+    const wallT = 26;
+    // 外侧深渊遮罩
+    ctx.fillStyle = 'rgba(4, 3, 2, 0.86)';
+    ctx.fillRect(camX - 40, camY - 40, (-hw - wallT) - (camX - 40), h + 80); // 左
+    ctx.fillRect(hw + wallT, camY - 40, (camX + w + 40) - (hw + wallT), h + 80); // 右
+    ctx.fillRect(-hw - wallT, camY - 40, (hw + wallT) * 2, (-hh - wallT) - (camY - 40)); // 上
+    ctx.fillRect(-hw - wallT, hh + wallT, (hw + wallT) * 2, (camY + h + 40) - (hh + wallT)); // 下
+    // 石墙主体
+    ctx.fillStyle = '#332920';
+    ctx.fillRect(-hw - wallT, -hh - wallT, (hw + wallT) * 2, wallT);
+    ctx.fillRect(-hw - wallT, hh, (hw + wallT) * 2, wallT);
+    ctx.fillRect(-hw - wallT, -hh, wallT, hh * 2);
+    ctx.fillRect(hw, -hh, wallT, hh * 2);
+    // 城砖垛口纹理
+    ctx.fillStyle = 'rgba(138, 108, 72, 0.28)';
+    for (let bx = -hw; bx < hw; bx += 44) {
+      ctx.fillRect(bx + 2, -hh - wallT + 4, 36, wallT - 8);
+      ctx.fillRect(bx + 2, hh + 4, 36, wallT - 8);
+    }
+    for (let by = -hh; by < hh; by += 44) {
+      ctx.fillRect(-hw - wallT + 4, by + 2, wallT - 8, 36);
+      ctx.fillRect(hw + 4, by + 2, wallT - 8, 36);
+    }
+    // 金色青铜内框线
+    ctx.strokeStyle = 'rgba(240, 185, 65, 0.65)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
   }
 
   function drawHazardZones(ctx, state) {
@@ -188,12 +219,12 @@
       ctx.fillStyle = isRecruitMode ? '#ffd6c9' : '#d3f9d8';
       ctx.fillRect(-4.5, -4.5, 9, 9);
 
-      // 常驻清晰文字标签（+回血 / +收编）
+      // 常驻清晰文字标签（+回血 / +收编+血）
       const label = isRecruitMode ? '+收编' : '+回血';
       ctx.font = '800 10px -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(0,0,0,0.75)';
-      ctx.fillRect(-19, -s / 2 - 17, 38, 13);
+      ctx.fillStyle = 'rgba(0,0,0,0.78)';
+      ctx.fillRect(-20, -s / 2 - 17, 40, 13);
       ctx.fillStyle = accent;
       ctx.fillText(label, 0, -s / 2 - 7);
 
@@ -233,6 +264,33 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fff3bf';
         ctx.fillText('虎符匣', 0, -15);
+      } else if (g.kind === 'heal') {
+        // 独立回血道具：【大秦醴泉玉爵】（翠绿十字发光玉杯）
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 19);
+        glow.addColorStop(0, 'rgba(64, 240, 175, 0.72)');
+        glow.addColorStop(1, 'rgba(64, 240, 175, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#185e47';
+        ctx.strokeStyle = '#a6ffe0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 醒目白色十字
+        ctx.fillStyle = '#e6fff5';
+        ctx.fillRect(-2.2, -6, 4.4, 12);
+        ctx.fillRect(-6, -2.2, 12, 4.4);
+
+        ctx.font = '800 9px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#b2f2bb';
+        ctx.fillText('+玉爵', 0, -13);
       } else {
         // 经验玉 → 发光“秦半两金玉币”（亮金呼吸光晕圆币 + 中心方孔 + 顶部星芒）
         const r = g.r + 1.4;
@@ -821,23 +879,38 @@
     // 敌人
     state.enemies.forEach((e) => drawEnemy(ctx, state, e));
 
-    // 军团士兵
+    // 军团士兵（支持替主挡箭重塑虚影态 & 淬毒秦军锋芒）
+    const hasVenom = (state.skills.duo_venom_legion || 0) > 0;
     state.allies.forEach((a) => {
       ctx.save();
       ctx.translate(a.x, a.y);
-      ctx.fillStyle = a.kind === 'crossbow' ? '#ff922b' : '#e0533c';
-      ctx.strokeStyle = '#2a120d';
-      ctx.lineWidth = 1.5;
+      if (a.respawnTimer > 0) {
+        // 格挡敌弹后化作虚影重塑中
+        ctx.globalAlpha = 0.38;
+        ctx.strokeStyle = '#8ff0d2';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        return;
+      }
+      ctx.fillStyle = a.kind === 'crossbow' ? '#ffe066' : '#e0533c';
+      ctx.strokeStyle = hasVenom ? '#4dabf7' : '#2a120d';
+      ctx.lineWidth = hasVenom ? 2 : 1.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, 7.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       if (a.kind === 'crossbow') {
-        ctx.fillStyle = '#ffe0b5';
+        ctx.fillStyle = '#fff9db';
         ctx.fillRect(-5, -1.5, 10, 3);
       } else {
-        ctx.fillStyle = '#ffd6c9';
-        ctx.fillRect(3, -5, 2.5, 10);
+        // 步兵俑持小盾提示可挡子弹
+        ctx.fillStyle = hasVenom ? '#74c0fc' : '#ffd6c9';
+        ctx.fillRect(3, -5, 2.8, 10);
       }
       ctx.restore();
     });
@@ -876,41 +949,118 @@
       ctx.restore();
     });
 
-    // 投射物
+    // 我方投射物（细长流线型 + 亮金白 / 青铜翠绿 + 机关旋刃）
     state.projectiles.forEach((pr) => {
       const ang = Math.atan2(pr.vy, pr.vx);
       ctx.save();
       ctx.translate(pr.x, pr.y);
-      ctx.rotate(ang);
-      ctx.fillStyle = pr.color;
-      ctx.fillRect(-7, -2, 14, 4);
+      if (pr.kind === 'blade') {
+        ctx.rotate(state.elapsed * 22 + pr.x * 0.1);
+        ctx.fillStyle = '#38d9a9';
+        ctx.strokeStyle = '#ffdf6b';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
+          ctx.lineTo(Math.cos(a + Math.PI / 4) * 3.5, Math.sin(a + Math.PI / 4) * 3.5);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (pr.srcKey === 'mohist_turret') {
+        // 墨家翠绿细光梭
+        ctx.rotate(ang);
+        ctx.fillStyle = 'rgba(56, 217, 169, 0.35)';
+        ctx.fillRect(-13, -2, 10, 4);
+        ctx.fillStyle = '#8ff0d2';
+        ctx.beginPath();
+        ctx.moveTo(9, 0); ctx.lineTo(-5, -3); ctx.lineTo(-5, 3);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // 秦弩亮金白细长羽箭
+        ctx.rotate(ang);
+        ctx.strokeStyle = 'rgba(255, 243, 191, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-14, 0); ctx.lineTo(-5, 0);
+        ctx.stroke();
+        ctx.fillStyle = '#fff9db';
+        ctx.fillRect(-7, -1.6, 13, 3.2);
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.moveTo(10, 0); ctx.lineTo(4, -3.5); ctx.lineTo(4, 3.5);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.restore();
     });
 
+    // 敌方危险弹幕（粗纯黑外描边 + 高饱和猩红/妖紫 + 亮白危险内芯）
     state.enemyBullets.forEach((b) => {
       ctx.save();
       ctx.translate(b.x, b.y);
       if (b.kind === 'sword') {
         ctx.rotate(Math.atan2(b.vy, b.vx));
-        ctx.fillStyle = '#ffdf6b';
-        ctx.strokeStyle = '#ff5c4d';
-        ctx.lineWidth = 1.5;
+        ctx.fillStyle = '#ff1e38';
+        ctx.strokeStyle = '#090304';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(14, 0);
-        ctx.lineTo(-10, -4.5);
-        ctx.lineTo(-6, 0);
-        ctx.lineTo(-10, 4.5);
+        ctx.moveTo(15, 0); ctx.lineTo(-10, -5); ctx.lineTo(-6, 0); ctx.lineTo(-10, 5);
         ctx.closePath();
-        ctx.fill();
         ctx.stroke();
-      } else {
-        ctx.fillStyle = b.color || '#ff6b6b';
-        ctx.strokeStyle = '#fff3bf';
-        ctx.lineWidth = 1.4;
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(-3, -1.2, 11, 2.4);
+      } else if (b.kind === 'saw') {
+        // 第 2 关百戏掷刃俑：高速自转黑边猩红十字锯刃飞轮
+        ctx.rotate(state.elapsed * 18 + b.x * 0.08);
+        ctx.fillStyle = '#ff1e38';
+        ctx.strokeStyle = '#080203';
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.arc(0, 0, b.r || 5.5, 0, Math.PI * 2);
-        ctx.fill();
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          ctx.lineTo(Math.cos(a) * 9.5, Math.sin(a) * 9.5);
+          ctx.lineTo(Math.cos(a + Math.PI / 4) * 3.8, Math.sin(a + Math.PI / 4) * 3.8);
+        }
+        ctx.closePath();
         ctx.stroke();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (b.kind === 'dart') {
+        // 陷阱/铜车马毒矢：黑边绯红尖锥
+        ctx.rotate(Math.atan2(b.vy, b.vx));
+        ctx.fillStyle = '#ff1e38';
+        ctx.strokeStyle = '#080203';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(10, 0); ctx.lineTo(-8, -5.2); ctx.lineTo(-4, 0); ctx.lineTo(-8, 5.2);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(2, 0, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // 黑环绯红/妖紫脉冲能量球
+        const r = (b.r || 5.8) + 0.8;
+        ctx.fillStyle = b.color === '#c084fc' ? '#d946ef' : '#ff1e38';
+        ctx.strokeStyle = '#090204';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(2, r * 0.42), 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     });

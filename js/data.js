@@ -5,7 +5,8 @@
   const ROUTE_META = {
     legion: { name: '兵家 · 军团人海', color: '#e0533c', badge: '军团' },
     general: { name: '武将 · 大将军衔', color: '#f0b941', badge: '将军' },
-    mohist: { name: '墨家 · 机关秘术', color: '#38d9a9', badge: '机关' }
+    mohist: { name: '墨家 · 机关秘术', color: '#38d9a9', badge: '机关' },
+    duo: { name: '双系 · 合击虎符', color: '#ffdf6b', badge: '合击' }
   };
 
   const RANK_TITLES = [
@@ -134,6 +135,41 @@
       dmgLabel: '水银毒池',
       shortDesc: (lv) =>
         `身周周期泄漏幽蓝水银毒池，敌人减速 40% 并高频掉血（LV.${lv}）`
+    },
+
+    // ===== 双系 · 跨流派合击虎符（需前置双技能均 >= LV.1） =====
+    {
+      id: 'duo_venom_legion',
+      route: 'duo',
+      name: '合击·淬毒秦军',
+      icon: '淬',
+      maxLevel: 1,
+      requires: ['legion_infantry', 'mohist_mercury'],
+      dmgKey: 'duo_venom',
+      dmgLabel: '淬毒秦军毒伤',
+      shortDesc: () => '【兵家+墨家】所有秦卒武器淬染水银，攻击附加毒伤与 40% 减速！'
+    },
+    {
+      id: 'duo_crit_crossbow',
+      route: 'duo',
+      name: '合击·爆裂秦弩',
+      icon: '爆',
+      maxLevel: 1,
+      requires: ['legion_crossbow', 'general_aura'],
+      dmgKey: 'duo_xbow_blast',
+      dmgLabel: '爆裂秦弩AOE',
+      shortDesc: () => '【兵家+武将】秦弩箭继承暴击率，暴击时炸开金色范围破片！'
+    },
+    {
+      id: 'duo_ricochet_blade',
+      route: 'duo',
+      name: '合击·机关旋刃',
+      icon: '刃',
+      maxLevel: 1,
+      requires: ['general_halberd', 'mohist_turret'],
+      dmgKey: 'duo_blade',
+      dmgLabel: '弹射机关刃',
+      shortDesc: () => '【武将+墨家】每次挥戈自动甩出 2 道高速青铜旋刃在敌群间弹射！'
     }
   ];
 
@@ -390,6 +426,8 @@
   const GAME_CONSTANTS = {
     WIDTH: 450,
     HEIGHT: 800,
+    ARENA_HALF_W: 460,
+    ARENA_HALF_H: 690,
     MAX_ENEMIES: 120,
     MAX_LEGION: 16,
     INITIAL_RELICS: 5

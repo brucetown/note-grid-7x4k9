@@ -44,7 +44,6 @@
   const gateBtn = document.getElementById('gate-btn');
 
   const startOverlay = document.getElementById('start-overlay');
-  const stageGridEl = document.getElementById('stage-grid');
   const startBtn = document.getElementById('start-btn');
   const levelupOverlay = document.getElementById('levelup-overlay');
   const levelupSub = document.getElementById('levelup-sub');
@@ -88,7 +87,7 @@
   window.addEventListener('resize', resizeCanvas);
 
   // ---------- 全局运行态 ----------
-  let selectedStageIdx = 0;
+  const selectedStageIdx = 0;
   let state = null;
   let lastFrameTime = 0;
   let bannerTimer = 0;
@@ -206,30 +205,6 @@
     }
   }
 
-  // ---------- 选关卡片 ----------
-  function renderStageSelector() {
-    stageGridEl.innerHTML = '';
-    STAGES.forEach((st, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `stage-btn ${idx === selectedStageIdx ? 'active' : ''}`;
-      const bonusTag = st.freeUpgrades > 0 ? `<span class="stage-bonus">赠${st.freeUpgrades}虎符</span>` : '';
-      btn.innerHTML = `
-        <div class="stage-btn-top">
-          <span style="color:${st.theme.badgeColor};">${st.shortName}</span>
-          ${bonusTag}
-        </div>
-        <strong>${st.name}</strong>
-        <small>${st.subtitle}</small>
-      `;
-      btn.addEventListener('click', () => {
-        selectedStageIdx = idx;
-        renderStageSelector();
-      });
-      stageGridEl.appendChild(btn);
-    });
-  }
-
   // ---------- 状态构建（支持新建 & 连战继承） ----------
   function createStageState(stageIdx, carry = null) {
     const stage = getStage(stageIdx);
@@ -245,38 +220,43 @@
     const st = {
       mode: 'playing',
       stageIndex: stageIdx,
+      arenaHalfW: C.ARENA_HALF_W || 460,
+      arenaHalfH: C.ARENA_HALF_H || 690,
       elapsed: 0,
       kills: carry ? carry.kills : 0,
       shockKillCounter: 0,
       spawnTimer: 0.4,
       relicTimer: 7.5,
+      bossAddTimer: 5.0,
+      bossHealTimer: 11.0,
       eliteSpawned: false,
       bossSpawned: false,
       bossDefeated: false,
       rerollsLeft: carry ? Math.max(2, carry.rerollsLeft) : 2,
       reviveUsed: false,
-      pendingLevelUps: carry ? 0 : stage.freeUpgrades,
+      pendingLevelUps: 0,
       currentChoices: [],
       shake: 0,
       invulnTimer: 0,
       damageStats: carry ? { ...carry.damageStats } : {
         halberd: 0, legion_infantry: 0, legion_crossbow: 0, legion_charge: 0,
-        general_bash: 0, general_shock: 0, mohist_turret: 0, mohist_kite: 0, mohist_mercury: 0
+        general_bash: 0, general_shock: 0, mohist_turret: 0, mohist_kite: 0, mohist_mercury: 0,
+        duo_venom: 0, duo_xbow_blast: 0, duo_blade: 0
       },
       player: {
         x: 0, y: 0, vx: 0, vy: 0, facingX: 0, facingY: -1,
         baseRadius: 14, radius: startRadius,
         hp: startHp, hpGhost: startHp, maxHp: baseHp,
-        baseSpeed: 162,
+        baseSpeed: 160,
         xp: carry ? carry.player.xp : 0,
         level: carry ? carry.player.level : 1,
-        xpNeed: carry ? carry.player.xpNeed : 8,
+        xpNeed: carry ? carry.player.xpNeed : 24,
         halberdTimer: 0.35, turretTimer: 1.0, mercuryTimer: 1.2
       },
       camera: { x: 0, y: 0 },
       skills: skillLevels,
       enemies: [],
-      allies: carry ? carry.allies.map((a) => ({ ...a, x: (Math.random() - 0.5) * 40, y: (Math.random() - 0.5) * 40 })) : [],
+      allies: carry ? carry.allies.map((a) => ({ ...a, respawnTimer: 0, x: (Math.random() - 0.5) * 40, y: (Math.random() - 0.5) * 40 })) : [],
       turrets: [],
       kites: [],
       bombs: [],
@@ -420,9 +400,17 @@
     if (e.isElite) {
       addShake(7);
       state.gems.push({ x: e.x, y: e.y, kind: 'chest', xp: 0, r: 12 });
+      state.gems.push({ x: e.x + 22, y: e.y, kind: 'heal', xp: 0, r: 11 });
       showBanner('击败百戏大力士！沿箭头拾取黄金虎符匣！', 3.0);
     } else {
       state.gems.push({ x: e.x, y: e.y, kind: 'xp', xp: e.xp, r: e.radius >= 13 ? 6.5 : 5.5 });
+      // 重甲/远程怪有概率掉落【大秦醴泉玉爵】（血量低于50%掉率翻倍）
+      if (e.id === 'guard' || e.id === 'thrower' || e.id === 'alchemist' || e.id === 'crane') {
+        const lowHp = state.player.hp < state.player.maxHp * 0.5;
+        if (Math.random() < (lowHp ? 0.16 : 0.08)) {
+          state.gems.push({ x: e.x + (Math.random() - 0.5) * 16, y: e.y + (Math.random() - 0.5) * 16, kind: 'heal', xp: 0, r: 10 });
+        }
+      }
     }
 
     if (state.skills.general_aura > 0) {
@@ -453,14 +441,21 @@
   }
 
   // ---------- 实体生成 ----------
+  function clampToArena(obj, pad = 20) {
+    const hw = state.arenaHalfW - pad;
+    const hh = state.arenaHalfH - pad;
+    obj.x = clamp(obj.x, -hw, hw);
+    obj.y = clamp(obj.y, -hh, hh);
+  }
+
   function spawnEnemy(typeId, x, y, hpScale = 1) {
     const tpl = ENEMIES[typeId];
     if (!tpl) return null;
     if (x === undefined || y === undefined) {
       const ang = Math.random() * Math.PI * 2;
-      const distR = 300 + Math.random() * 130;
-      x = state.player.x + Math.cos(ang) * distR;
-      y = state.player.y + Math.sin(ang) * distR;
+      const distR = 260 + Math.random() * 140;
+      x = clamp(state.player.x + Math.cos(ang) * distR, -state.arenaHalfW + 30, state.arenaHalfW - 30);
+      y = clamp(state.player.y + Math.sin(ang) * distR, -state.arenaHalfH + 30, state.arenaHalfH - 30);
     }
     const maxHp = Math.round(tpl.hp * hpScale);
     const e = {
@@ -484,8 +479,8 @@
     const ang = Math.random() * Math.PI * 2;
     const d = minD + Math.random() * (maxD - minD);
     state.relics.push({
-      x: state.player.x + Math.cos(ang) * d,
-      y: state.player.y + Math.sin(ang) * d,
+      x: clamp(state.player.x + Math.cos(ang) * d, -state.arenaHalfW + 40, state.arenaHalfW - 40),
+      y: clamp(state.player.y + Math.sin(ang) * d, -state.arenaHalfH + 40, state.arenaHalfH - 40),
       size: 16, pulse: Math.random() * Math.PI * 2
     });
   }
@@ -497,7 +492,8 @@
       x: x !== undefined ? x : state.player.x + (Math.random() - 0.5) * 40,
       y: y !== undefined ? y : state.player.y + (Math.random() - 0.5) * 40,
       cd: 0.25 + Math.random() * 0.4,
-      hitCd: 0
+      hitCd: 0,
+      respawnTimer: 0
     });
     return true;
   }
@@ -573,9 +569,19 @@
   }
 
   // ---------- 升级三选一 & 模拟广告 ----------
+  const XP_TABLE = [24, 42, 65, 95, 135, 185, 245, 315];
   function getXpNeedForLevel(lv) {
-    if (lv <= 3) return 8 + (lv - 1) * 6;
-    return Math.round(22 + (lv - 3) * 14 + Math.pow(lv - 3, 1.35) * 4);
+    if (lv <= XP_TABLE.length) return XP_TABLE[lv - 1];
+    return Math.round(315 + (lv - XP_TABLE.length) * 85);
+  }
+
+  function healPlayer(amount, labelText) {
+    const p = state.player;
+    const real = Math.round(amount);
+    if (real <= 0) return;
+    p.hp = Math.min(p.maxHp, p.hp + real);
+    p.hpGhost = Math.max(p.hpGhost, p.hp);
+    addFloatText(p.x, p.y - p.radius - 16, labelText || `+${real} 血`, '#63e6be', 13, -44);
   }
 
   function gainXp(amount) {
@@ -592,13 +598,27 @@
     }
   }
 
+  function isSkillEligible(s) {
+    if ((state.skills[s.id] || 0) >= s.maxLevel) return false;
+    if (s.requires && s.requires.some((reqId) => (state.skills[reqId] || 0) < 1)) return false;
+    return true;
+  }
+
   function rollSkillChoices() {
-    const avail = SKILLS.filter((s) => (state.skills[s.id] || 0) < s.maxLevel);
+    const avail = SKILLS.filter(isSkillEligible);
     if (avail.length === 0) return [];
     const chosen = [];
     const usedIds = new Set();
 
-    if (state.player.level <= 4 || state.elapsed < 2) {
+    // 优先保证已解锁的双系合击虎符至少有 1 张进入候选
+    const duoPool = avail.filter((s) => s.route === 'duo');
+    if (duoPool.length > 0) {
+      const pick = duoPool[Math.floor(Math.random() * duoPool.length)];
+      chosen.push(pick);
+      usedIds.add(pick.id);
+    }
+
+    if (state.player.level <= 4) {
       ['legion', 'general', 'mohist'].forEach((route) => {
         const pool = avail.filter((s) => s.route === route && !usedIds.has(s.id));
         if (pool.length > 0 && chosen.length < 3) {
@@ -639,9 +659,11 @@
       btn.addEventListener('click', () => {
         SFX.unlock();
         applySkillUpgrade(def.id);
+        // 每次升级固定回复 6% 最大生命值
+        healPlayer(Math.max(1, Math.round(state.player.maxHp * 0.06)), `升级 +${Math.max(1, Math.round(state.player.maxHp * 0.06))}血`);
         SFX.recruit();
         state.pendingLevelUps = Math.max(0, state.pendingLevelUps - 1);
-        if (state.pendingLevelUps > 0 && SKILLS.some((s) => (state.skills[s.id] || 0) < s.maxLevel)) {
+        if (state.pendingLevelUps > 0 && SKILLS.some(isSkillEligible)) {
           openLevelUpPanel();
         } else {
           state.pendingLevelUps = 0;
@@ -718,6 +740,7 @@
     p.vy = my * p.baseSpeed * riverSlow;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    clampToArena(p, p.radius + 4);
 
     if (Math.abs(mx) > 0.08 || Math.abs(my) > 0.08) {
       const len = Math.hypot(mx, my);
@@ -786,6 +809,27 @@
       const ka = Math.atan2(e.y - p.y, e.x - p.x);
       damageEnemy(e, dmg, 'halberd', Math.cos(ka) * knock, Math.sin(ka) * knock, true);
     }
+
+    // 双系合击【机关旋刃】：每次挥戈甩出 2 道高速青铜弹射刃
+    if ((state.skills.duo_ricochet_blade || 0) > 0) {
+      for (const offset of [-0.36, 0.36]) {
+        const a = angle + offset;
+        state.projectiles.push({
+          kind: 'blade',
+          x: p.x + Math.cos(a) * 18,
+          y: p.y + Math.sin(a) * 18,
+          vx: Math.cos(a) * 360,
+          vy: Math.sin(a) * 360,
+          dmg: Math.round(24 + lv * 7),
+          pierce: 1,
+          bouncesLeft: 3,
+          hitSet: new Set(),
+          life: 1.8,
+          color: '#38d9a9',
+          srcKey: 'duo_blade'
+        });
+      }
+    }
   }
 
   function updateAllies(dt) {
@@ -797,10 +841,14 @@
     const isWedge = bannerLv >= 5 && Math.hypot(p.vx, p.vy) > 25;
     const moveAngle = Math.atan2(p.facingY, p.facingX);
 
+    const hasVenom = (state.skills.duo_venom_legion || 0) > 0;
     const infList = state.allies.filter((a) => a.kind === 'infantry');
     const xbowList = state.allies.filter((a) => a.kind === 'crossbow');
 
     infList.forEach((a, idx) => {
+      if (a.respawnTimer > 0) {
+        a.respawnTimer -= dt;
+      }
       let tx;
       let ty;
       if (isWedge) {
@@ -818,6 +866,9 @@
       }
       a.x += (tx - a.x) * Math.min(1, dt * 8.5);
       a.y += (ty - a.y) * Math.min(1, dt * 8.5);
+      clampToArena(a, 12);
+      if (a.respawnTimer > 0) return; // 挡箭虚影重塑期不攻击
+
       a.cd -= dt * haste;
       if (a.hitCd > 0) a.hitCd -= dt;
 
@@ -827,6 +878,7 @@
           if (dist(a.x, a.y, e.x, e.y) < e.radius + 11) {
             a.hitCd = 0.38;
             damageEnemy(e, 15 + infLv * 4, 'legion_charge', Math.cos(moveAngle) * 240, Math.sin(moveAngle) * 240, false);
+            if (hasVenom) { e.slowTimer = 1.4; damageEnemy(e, 10, 'duo_venom', 0, 0, false); }
             break;
           }
         }
@@ -837,8 +889,9 @@
         if (target) {
           a.cd = 0.66;
           const ka = Math.atan2(target.y - a.y, target.x - a.x);
-          state.slashes.push({ x: a.x, y: a.y, angle: ka, arc: Math.PI * 0.45, radius: 26, life: 0.1, maxLife: 0.1, color: '#e0533c', isFull: false });
+          state.slashes.push({ x: a.x, y: a.y, angle: ka, arc: Math.PI * 0.45, radius: 26, life: 0.1, maxLife: 0.1, color: hasVenom ? '#4dabf7' : '#e0533c', isFull: false });
           damageEnemy(target, 12 + infLv * 3, 'legion_infantry', Math.cos(ka) * 85, Math.sin(ka) * 85, false);
+          if (hasVenom) { target.slowTimer = 1.4; damageEnemy(target, 10, 'duo_venom', 0, 0, false); }
         }
       }
     });
@@ -849,6 +902,7 @@
       const r = p.radius + 46 + (idx % 2) * 10;
       a.x += (p.x + Math.cos(rearAng) * r - a.x) * Math.min(1, dt * 6.5);
       a.y += (p.y + Math.sin(rearAng) * r - a.y) * Math.min(1, dt * 6.5);
+      clampToArena(a, 12);
       a.cd -= dt * haste;
       if (a.cd <= 0) {
         const target = findNearestEnemy(a.x, a.y, 265);
@@ -858,7 +912,7 @@
           state.projectiles.push({
             x: a.x, y: a.y, vx: Math.cos(ang) * 390, vy: Math.sin(ang) * 390,
             dmg: 12 + xbowLv * 4, pierce: 1 + Math.floor(xbowLv / 2),
-            hitSet: new Set(), life: 1.0, color: '#ff922b', srcKey: 'legion_crossbow'
+            hitSet: new Set(), life: 1.0, color: '#fff9db', srcKey: 'legion_crossbow'
           });
           SFX.crossbow();
         }
@@ -970,10 +1024,10 @@
           tr.state = 'active';
           tr.timer = 0.4;
           SFX.crossbow();
-          // 发射十字 4 向暗弩箭
+          // 发射十字 4 向暗弩毒矢（降速 15%，黑边猩红尖锥）
           for (let k = 0; k < 4; k++) {
             const a = k * (Math.PI / 2);
-            state.enemyBullets.push({ x: tr.x, y: tr.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, dmg: 12, life: 1.5, color: '#ff922b' });
+            state.enemyBullets.push({ x: tr.x, y: tr.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, dmg: 12, life: 1.7, kind: 'dart' });
           }
           if (Math.abs(p.x - tr.x) < tr.size * 0.55 && Math.abs(p.y - tr.y) < tr.size * 0.55) {
             hurtPlayer(14);
@@ -997,6 +1051,7 @@
   }
 
   function updateProjectiles(dt) {
+    const hasCritXbow = (state.skills.duo_crit_crossbow || 0) > 0;
     for (let i = state.projectiles.length - 1; i >= 0; i--) {
       const pr = state.projectiles[i];
       pr.x += pr.vx * dt;
@@ -1006,10 +1061,45 @@
       for (let j = 0; j < state.enemies.length; j++) {
         const e = state.enemies[j];
         if (e.dead || pr.hitSet.has(e)) continue;
-        if (dist(pr.x, pr.y, e.x, e.y) <= e.radius + 5) {
+        if (dist(pr.x, pr.y, e.x, e.y) <= e.radius + (pr.kind === 'blade' ? 8 : 5)) {
           pr.hitSet.add(e);
           const ang = Math.atan2(pr.vy, pr.vx);
-          damageEnemy(e, pr.dmg, pr.srcKey, Math.cos(ang) * 55, Math.sin(ang) * 55, false);
+          const allowCrit = hasCritXbow && pr.srcKey === 'legion_crossbow';
+          const isCritBlast = allowCrit && Math.random() < calcPlayerCritChance();
+          damageEnemy(e, isCritBlast ? pr.dmg * 1.9 : pr.dmg, pr.srcKey, Math.cos(ang) * 55, Math.sin(ang) * 55, false);
+
+          // 双系合击【爆裂秦弩】：暴击炸开金色范围破片
+          if (isCritBlast) {
+            state.shockwaves.push({ x: e.x, y: e.y, r: 6, maxR: 52, life: 0.2, maxLife: 0.2, color: '#ffe066' });
+            spawnParticles(e.x, e.y, '#ffe066', 8, 105);
+            for (let k = 0; k < state.enemies.length; k++) {
+              const oe = state.enemies[k];
+              if (oe !== e && !oe.dead && dist(e.x, e.y, oe.x, oe.y) <= 52 + oe.radius) {
+                damageEnemy(oe, Math.round(pr.dmg * 0.85), 'duo_xbow_blast', 0, 0, false);
+              }
+            }
+          }
+
+          // 双系合击【机关旋刃】：自动弹射下一目标
+          if (pr.kind === 'blade' && pr.bouncesLeft > 0) {
+            let nextTarget = null;
+            let bestD = 220;
+            for (let k = 0; k < state.enemies.length; k++) {
+              const oe = state.enemies[k];
+              if (!oe.dead && !pr.hitSet.has(oe)) {
+                const d = dist(pr.x, pr.y, oe.x, oe.y);
+                if (d < bestD) { bestD = d; nextTarget = oe; }
+              }
+            }
+            if (nextTarget) {
+              pr.bouncesLeft--;
+              const na = Math.atan2(nextTarget.y - pr.y, nextTarget.x - pr.x);
+              pr.vx = Math.cos(na) * 360;
+              pr.vy = Math.sin(na) * 360;
+              break;
+            }
+          }
+
           pr.pierce--;
           if (pr.pierce <= 0) { state.projectiles.splice(i, 1); break; }
         }
@@ -1022,7 +1112,27 @@
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
-      if (b.life <= 0) { state.enemyBullets.splice(i, 1); continue; }
+      if (b.life <= 0 || Math.abs(b.x) > state.arenaHalfW || Math.abs(b.y) > state.arenaHalfH) {
+        state.enemyBullets.splice(i, 1);
+        continue;
+      }
+
+      // 兵家护卫步兵替主格挡敌方飞行道具（挡完虚影重塑 3.5s）
+      let blocked = false;
+      for (let aIdx = 0; aIdx < state.allies.length; aIdx++) {
+        const ally = state.allies[aIdx];
+        if (ally.kind !== 'infantry' || ally.respawnTimer > 0) continue;
+        if (dist(b.x, b.y, ally.x, ally.y) <= 11 + (b.r || 5)) {
+          ally.respawnTimer = 3.5;
+          spawnParticles(ally.x, ally.y, '#8ff0d2', 6, 80);
+          addFloatText(ally.x, ally.y - 10, '挡箭', '#8ff0d2', 10, -32);
+          state.enemyBullets.splice(i, 1);
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+
       if (dist(b.x, b.y, p.x, p.y) <= p.radius + (b.r || 5)) {
         hurtPlayer(b.dmg);
         state.enemyBullets.splice(i, 1);
@@ -1043,7 +1153,26 @@
 
   function updateSpawner(dt) {
     const stage = getStage(state.stageIndex);
-    if (state.bossSpawned) return;
+    if (state.bossSpawned) {
+      // Boss 战期间定时伴生少量小怪（供技能充能）与回血【醴泉玉爵】
+      state.bossAddTimer -= dt;
+      if (state.bossAddTimer <= 0 && state.enemies.length < 18) {
+        state.bossAddTimer = 5.0;
+        const lastWave = stage.waves[stage.waves.length - 1];
+        for (let i = 0; i < 2; i++) {
+          spawnEnemy(pickWeightedEnemy(lastWave.pool), undefined, undefined, lastWave.hpScale * 0.85);
+        }
+      }
+      state.bossHealTimer -= dt;
+      if (state.bossHealTimer <= 0) {
+        state.bossHealTimer = 11.0;
+        const rx = (Math.random() - 0.5) * (state.arenaHalfW * 1.45);
+        const ry = (Math.random() - 0.5) * (state.arenaHalfH * 1.45);
+        state.gems.push({ x: rx, y: ry, kind: 'heal', xp: 0, r: 10 });
+        showBanner('大殿出现【醴泉玉爵】，走位拾取回血！', 2.2);
+      }
+      return;
+    }
 
     if (!state.eliteSpawned && state.elapsed >= stage.eliteTime) {
       state.eliteSpawned = true;
@@ -1111,19 +1240,20 @@
           e.vy += (Math.sin(ang) * sp - e.vy) * Math.min(1, dt * 6);
         }
 
-        // 远程杂兵攻击
+        // 远程杂兵攻击（敌方弹幕降速 15% + 高危形态区分）
         if (e.isRanged) {
           e.rangedCd -= dt;
           if (e.rangedCd <= 0 && dToP < 310) {
-            e.rangedCd = e.id === 'alchemist' ? 2.6 : 2.2;
-            const speed = e.id === 'alchemist' ? 140 : 210;
+            e.rangedCd = e.id === 'alchemist' ? 2.7 : 2.3;
+            const speed = e.id === 'alchemist' ? 120 : 178;
             state.enemyBullets.push({
               x: e.x, y: e.y,
               vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
               dmg: e.id === 'alchemist' ? 14 : 11,
-              life: 2.3,
-              r: e.id === 'alchemist' ? 7 : 5,
-              color: e.id === 'alchemist' ? '#c084fc' : '#ff7b61'
+              life: 2.6,
+              r: e.id === 'alchemist' ? 7 : 6,
+              kind: e.id === 'thrower' ? 'saw' : 'orb',
+              color: e.id === 'alchemist' ? '#c084fc' : '#ff1e38'
             });
           }
         }
@@ -1131,6 +1261,7 @@
 
       e.x += e.vx * dt;
       e.y += e.vy * dt;
+      clampToArena(e, e.radius + 4);
 
       if (!e.isBoss && i % 2 === 0 && state.enemies.length < 95) {
         for (let j = i - 1; j >= Math.max(0, i - 8); j--) {
@@ -1189,7 +1320,7 @@
           const baseAng = Math.atan2(p.y - boss.y, p.x - boss.x);
           for (let k = -2; k <= 2; k++) {
             const a = baseAng + k * 0.24;
-            state.enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 205, vy: Math.sin(a) * 205, dmg: 14, life: 2.2 });
+            state.enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 174, vy: Math.sin(a) * 174, dmg: 14, life: 2.5, kind: 'dart' });
           }
           SFX.crossbow();
         }
@@ -1222,10 +1353,10 @@
           SFX.explosion(); addShake(8);
           state.shockwaves.push({ x: boss.x, y: boss.y, r: 16, maxR: 112, life: 0.34, maxLife: 0.34, color: '#ff6b4a' });
           if (dist(p.x, p.y, boss.x, boss.y) <= 95 + p.radius) hurtPlayer(24);
-          // 环形抛出火球鼎
+          // 环形抛出黑边猩红火球鼎（降速 15%）
           for (let k = 0; k < 8; k++) {
             const a = (k * Math.PI * 2) / 8;
-            state.enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 185, vy: Math.sin(a) * 185, dmg: 14, life: 2.3, r: 7, color: '#ff922b' });
+            state.enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 157, vy: Math.sin(a) * 157, dmg: 14, life: 2.6, r: 7, kind: 'orb' });
           }
         }
       } else {
@@ -1262,11 +1393,11 @@
         }
         if (boss.aiTimer <= 0) {
           boss.aiState = 'recover'; boss.aiTimer = 1.1; boss.vx *= 0.25; boss.vy *= 0.25;
-          // 旋转十字青铜风刃
+          // 旋转十字青铜风刃（黑边猩红飞轮，降速 15%）
           const base = state.elapsed * 2;
           for (let k = 0; k < 12; k++) {
             const a = base + (k * Math.PI * 2) / 12;
-            state.enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, dmg: 14, life: 2.4, color: '#74c0fc' });
+            state.enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 166, vy: Math.sin(a) * 166, dmg: 14, life: 2.6, kind: 'saw' });
           }
         }
       } else {
@@ -1383,12 +1514,19 @@
       }
       if (d <= p.radius + g.r + 7) {
         if (g.kind === 'chest') {
-          p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.35));
+          healPlayer(Math.round(p.maxHp * 0.3), '虎符匣回血');
           state.pendingLevelUps++;
           spawnParticles(p.x, p.y, '#f0b941', 16, 120);
           state.gems.splice(i, 1);
           openLevelUpPanel();
           return;
+        }
+        if (g.kind === 'heal') {
+          healPlayer(Math.round(p.maxHp * 0.28), '玉爵回血');
+          SFX.xp();
+          spawnParticles(p.x, p.y, '#63e6be', 10, 90);
+          state.gems.splice(i, 1);
+          continue;
         }
         SFX.xp();
         state.gems.splice(i, 1);
@@ -1402,16 +1540,19 @@
       r.pulse += dt * 3.2;
       if (dist(r.x, r.y, p.x, p.y) <= p.radius + r.size * 0.78) {
         state.relics.splice(i, 1);
-        if ((state.skills.legion_infantry || 0) > 0 && state.allies.length < C.MAX_LEGION) {
-          addAlly('infantry', r.x, r.y);
+        if ((state.skills.legion_infantry || 0) > 0) {
+          if (state.allies.length < C.MAX_LEGION) {
+            addAlly('infantry', r.x, r.y);
+            healPlayer(10, '+1秦卒 +10血');
+            spawnParticles(r.x, r.y, '#e0533c', 9, 85);
+          } else {
+            healPlayer(20, '满编碎俑 +20血');
+            spawnParticles(r.x, r.y, '#63e6be', 9, 85);
+          }
           SFX.recruit();
-          addFloatText(r.x, r.y - 12, '+1 收编秦卒', '#ff8e7a', 12, -40);
-          spawnParticles(r.x, r.y, '#e0533c', 9, 85);
         } else {
-          p.hp = Math.min(p.maxHp, p.hp + 16);
-          gainXp(8);
+          healPlayer(20, '碎俑 +20血');
           SFX.xp();
-          addFloatText(r.x, r.y - 12, '碎俑 +16血', '#8ff0d2', 11, -38);
           spawnParticles(r.x, r.y, '#a79b8e', 8, 85);
         }
       }
@@ -1526,7 +1667,6 @@
 
   function startStage(stageIdx, carry = null) {
     SFX.unlock();
-    selectedStageIdx = stageIdx;
     state = createStageState(stageIdx, carry);
     if (carry) {
       syncKitesCount();
@@ -1553,7 +1693,7 @@
   }
 
   function backToMenu() {
-    state = createStageState(selectedStageIdx, null);
+    state = createStageState(0, null);
     state.mode = 'menu';
     for (let i = 0; i < 4; i++) spawnRelicAroundPlayer(95, 190);
     hud.classList.add('hidden');
@@ -1563,7 +1703,6 @@
     reviveOverlay.classList.add('hidden');
     resultOverlay.classList.add('hidden');
     levelupOverlay.classList.add('hidden');
-    renderStageSelector();
     startOverlay.classList.remove('hidden');
   }
 
@@ -1608,7 +1747,10 @@
       general_shock: { name: '震地冲击波', color: '#ffe066' },
       mohist_turret: { name: '墨家连弩塔', color: '#38d9a9' },
       mohist_kite: { name: '公输木鸢', color: '#63e6be' },
-      mohist_mercury: { name: '水银毒池', color: '#4dabf7' }
+      mohist_mercury: { name: '水银毒池', color: '#4dabf7' },
+      duo_venom: { name: '合击·淬毒秦军', color: '#74c0fc' },
+      duo_xbow_blast: { name: '合击·爆裂秦弩', color: '#ffe066' },
+      duo_blade: { name: '合击·机关旋刃', color: '#63e6be' }
     };
     const entries = Object.entries(state.damageStats).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
     const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
@@ -1746,12 +1888,11 @@
   giveupBtn.addEventListener('click', () => finishGame(false));
 
   // 初始化
-  renderStageSelector();
   if (!checkAccessGate()) {
     startOverlay.classList.add('hidden');
     gateOverlay.classList.remove('hidden');
   }
-  state = createStageState(selectedStageIdx, null);
+  state = createStageState(0, null);
   state.mode = 'menu';
   for (let i = 0; i < 4; i++) spawnRelicAroundPlayer(95, 190);
   lastFrameTime = performance.now();
